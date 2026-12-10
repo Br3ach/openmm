@@ -4,8 +4,8 @@ param(
     [Parameter(Mandatory)] [string] $Fixture,
     [Parameter(Mandatory)] [string] $Stage,
     [Parameter(Mandatory)] [string] $Evidence,
-    [Parameter(Mandatory)] [ValidateRange(1, 3600)] [int] $TimeoutSeconds,
-    [Parameter(Mandatory)] [ValidateScript({ $_ -gt 0 })] [long] $ObservedPrivateLimitBytes
+    [Parameter(Mandatory)] [ValidateRange(0, 3600)] [int] $TimeoutSeconds,
+    [Parameter(Mandatory)] [ValidateScript({ $_ -ge 0 })] [long] $ObservedPrivateLimitBytes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -93,11 +93,11 @@ try {
         catch {
             $moduleReadError = $_.Exception.Message
         }
-        if ($observedPrivate -gt $ObservedPrivateLimitBytes) {
+        if ($ObservedPrivateLimitBytes -gt 0 -and $observedPrivate -gt $ObservedPrivateLimitBytes) {
             $stopReason = 'Observed private-commit limit'
             break
         }
-        if ($timer.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
+        if ($TimeoutSeconds -gt 0 -and $timer.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
             $stopReason = 'Wall-time limit'
             break
         }
@@ -112,6 +112,8 @@ $status = [ordered]@{
     processId = $process.Id
     exitCode = $process.ExitCode
     stopReason = $stopReason
+    timeoutSeconds = if ($TimeoutSeconds -gt 0) { $TimeoutSeconds } else { $null }
+    observedPrivateLimitBytes = if ($ObservedPrivateLimitBytes -gt 0) { $ObservedPrivateLimitBytes } else { $null }
     seconds = $timer.Elapsed.TotalSeconds
     fixtureSha256 = $fixtureHash
     observedPrivateBytes = $observedPrivate
