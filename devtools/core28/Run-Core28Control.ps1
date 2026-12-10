@@ -30,9 +30,6 @@ Copy-Item -LiteralPath $Fixture -Destination $inputPath
 $fixtureHash = (Get-FileHash -LiteralPath $inputPath).Hash
 if ($fixtureHash -ne (Get-FileHash -LiteralPath $Fixture).Hash) { throw 'Fixture copy mismatch.' }
 
-$env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-$env:OPENMM_PLUGIN_DIR = $Stage
-$env:CUDA_CACHE_PATH = Join-Path $Stage 'jit-cache'
 $arguments = @('-dir', 'fixture', '-suffix', '01', '-version', '8.5.6', '-lifeline', "$PID",
         '-gpu-vendor', 'nvidia', '-cuda-device', '0')
 $launch = @{
@@ -45,7 +42,28 @@ $launch = @{
     RedirectStandardError = Join-Path $Evidence 'stderr.log'
 }
 $timer = [Diagnostics.Stopwatch]::StartNew()
-$process = Start-Process @launch
+$previous = @{
+    PATH = $env:PATH
+    OPENMM_PLUGIN_DIR = $env:OPENMM_PLUGIN_DIR
+    CUDA_CACHE_PATH = $env:CUDA_CACHE_PATH
+}
+try {
+    $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+    $env:OPENMM_PLUGIN_DIR = $Stage
+    $env:CUDA_CACHE_PATH = Join-Path $Stage 'jit-cache'
+    $process = Start-Process @launch
+}
+finally {
+    foreach ($name in $previous.Keys) {
+        $environmentPath = "Env:$name"
+        if ($null -eq $previous[$name]) {
+            Remove-Item -LiteralPath $environmentPath -ErrorAction SilentlyContinue
+        }
+        else {
+            Set-Item -LiteralPath $environmentPath -Value $previous[$name]
+        }
+    }
+}
 $modules = @{}
 $observedPrivate = 0L
 $observedWorkingSetPeak = 0L
