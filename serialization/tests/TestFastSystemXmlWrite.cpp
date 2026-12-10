@@ -110,6 +110,39 @@ protected:
     int_type overflow(int_type) override {return traits_type::eof();}
 };
 
+class ObservedOutput : public streambuf {
+public:
+    streamsize bytes = 0;
+    streamsize largestWrite = 0;
+protected:
+    streamsize xsputn(const char*, streamsize count) override {
+        bytes += count;
+        if (count > largestWrite)
+            largestWrite = count;
+        return count;
+    }
+    int_type overflow(int_type value) override {
+        if (!traits_type::eq_int_type(value, traits_type::eof()))
+            ++bytes;
+        return traits_type::not_eof(value);
+    }
+};
+
+static void testEligibleWriterActivates() {
+    const auto system = makeSystem(true);
+    setFlag("OPENMM_FAST_SYSTEM_WRITE", "1");
+    ObservedOutput stock, direct;
+    ostream stockStream(&stock), directStream(&direct);
+    setFlag("OPENMM_FAST_XML", "0");
+    XmlSerializer::serialize(system.get(), "System", stockStream);
+    setFlag("OPENMM_FAST_XML", "1");
+    XmlSerializer::serialize(system.get(), "System", directStream);
+    ASSERT(stockStream.good() && directStream.good());
+    ASSERT_EQUAL(stock.bytes, direct.bytes);
+    ASSERT(stock.largestWrite < 1024);
+    ASSERT(direct.largestWrite >= 1024*1024);
+}
+
 static void testWriteFailure() {
     auto system=makeSystem(false);
     setFlag("OPENMM_FAST_XML","1");
@@ -321,6 +354,7 @@ static void testGlobalLocale() {
 int main() {
     try {
         testCanonicalOutputAndControls();
+        testEligibleWriterActivates();
         testWriteFailure();
         testStreamWidth();
         testReplacementProxies();
