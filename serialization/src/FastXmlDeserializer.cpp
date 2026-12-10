@@ -54,6 +54,11 @@ namespace {
 
 class FastXmlInput {
 public:
+    struct Position {
+        streampos refillStart;
+        size_t decodedOffset;
+    };
+
     explicit FastXmlInput(istream& stream) : source(stream.rdbuf()), buffer(1024*1024), pos(0), end(0) {
         if (source == NULL)
             throw OpenMMException("XmlSerializer: XML stream has no stream buffer");
@@ -71,6 +76,10 @@ public:
             return false;
         value = buffer[pos++];
         return true;
+    }
+
+    Position lastCharacter() const {
+        return {bufferStart, pos-1};
     }
 
     void readTagBody(string& tag, size_t maxBytes) {
@@ -105,12 +114,16 @@ public:
     void finish() {
         if (pos == end)
             return;
+        seek({bufferStart, pos});
+    }
+
+    void seek(Position position) {
         try {
-            if (source->pubseekpos(bufferStart, ios_base::in) == streampos(streamoff(-1)))
+            if (source->pubseekpos(position.refillStart, ios_base::in) != position.refillStart)
                 throw OpenMMException("XmlSerializer: failed to restore XML stream position");
             // Positions are opaque in text streams.  Replay decoded characters
             // from the saved position rather than treating them as file bytes.
-            size_t remaining = pos;
+            size_t remaining = position.decodedOffset;
             while (remaining != 0) {
                 const streamsize got = source->sgetn(buffer.data(), static_cast<streamsize>(remaining));
                 if (got <= 0)
@@ -177,6 +190,7 @@ public:
             if (c != '<')
                 throw OpenMMException("XmlSerializer: unexpected text in XML");
 
+            const FastXmlInput::Position opening = input.lastCharacter();
             char nextChar;
             if (!input.get(nextChar))
                 throw OpenMMException("XmlSerializer: truncated XML markup");
@@ -197,6 +211,7 @@ public:
             }
 
             tag.clear();
+            tagStart = opening;
             tag.push_back('<');
             tag.push_back(nextChar);
             input.readTagBody(tag, MAX_TAG_BYTES);
@@ -209,11 +224,22 @@ public:
         input.finish();
     }
 
+    FastXmlInput::Position getTagStart() const {
+        return tagStart;
+    }
+
+    void seek(FastXmlInput::Position position) {
+        input.seek(position);
+        firstByte = false;
+        tag.clear();
+    }
+
 private:
     static const size_t MAX_TAG_BYTES = 1024*1024;
     FastXmlInput input;
     string tag;
     bool firstByte;
+    FastXmlInput::Position tagStart;
 
     static bool isSpace(char c) {
         return c == ' ' || c == '\t' || c == '\r' || c == '\n';
@@ -1353,8 +1379,31 @@ static Force* parseForceStreaming(FastXmlTagReader& reader, const FastXmlTag& op
     throw OpenMMException(string("XmlSerializer: unsupported Force type or proxy '")+type+"'");
 }
 
+static void collectForceNode(FastXmlTagReader& reader, FastXmlTag tag, SerializationNode& node) {
+    stringstream fragment;
+    vector<string> elements;
+    for (;;) {
+        const string& text = *tag.text;
+        if (tag.closing) {
+            if (elements.empty() || !fastXmlNameEquals(tag, elements.back().c_str()))
+                throw OpenMMException("XmlSerializer: mismatched Force subtree closing tag");
+            elements.pop_back();
+        }
+        else if (!tag.empty)
+            elements.emplace_back(text, tag.nameStart, tag.nameLength);
+        fragment << text << '\n';
+        if (elements.empty())
+            break;
+        tag = parseFastXmlTag(reader.next());
+    }
+    if (!fragment)
+        throw OpenMMException("XmlSerializer: failed to buffer Force subtree");
+    node.setName("Force");
+    decodeXmlSerializationNode(fragment, node);
+}
+
 static void parseSystemForcesStreaming(FastXmlTagReader& reader, const FastXmlTag& opening,
-                                       System& system) {
+                                       System& system, vector<SerializationNode>& deferredForces) {
     if (opening.closing || !fastXmlNameEquals(opening, "Forces"))
         throw OpenMMException("XmlSerializer: malformed System Forces section");
     if (opening.empty)
@@ -1366,12 +1415,33 @@ static void parseSystemForcesStreaming(FastXmlTagReader& reader, const FastXmlTa
                 throw OpenMMException("XmlSerializer: unexpected closing tag in Forces");
             return;
         }
-        unique_ptr<Force> force(parseForceStreaming(reader, tag));
-        system.addForce(force.release());
+        if (deferredForces.empty()) {
+            const FastXmlInput::Position start = reader.getTagStart();
+            unique_ptr<Force> force;
+            try {
+                force.reset(parseForceStreaming(reader, tag));
+            }
+            catch (const OpenMMException&) {
+                reader.seek(start);
+                tag = parseFastXmlTag(reader.next());
+            }
+            if (force) {
+                system.addForce(force.get());
+                force.release();
+                continue;
+            }
+        }
+        if (!fastXmlNameEquals(tag, "Force"))
+            throw OpenMMException("XmlSerializer: malformed Force element");
+        // Defer all later forces too. An earlier proxy can replace their
+        // registered deserializers. Do not invoke any proxy during a parse
+        // that may still fall back to the full-document reader.
+        deferredForces.emplace_back();
+        collectForceNode(reader, tag, deferredForces.back());
     }
 }
 
-static System* parseSystemXmlStreaming(istream& stream) {
+static System* parseSystemXmlStreaming(istream& stream, vector<SerializationNode>& deferredForces) {
     FastXmlTagReader reader(stream);
     FastXmlTag root = parseFastXmlTag(reader.next());
     if (root.closing || root.empty || !fastXmlNameEquals(root, "System"))
@@ -1415,7 +1485,7 @@ static System* parseSystemXmlStreaming(istream& stream) {
         else if (fastXmlNameEquals(tag, "Forces")) {
             if (!haveConstraints || stage != 3 || haveForces)
                 throw OpenMMException("XmlSerializer: unexpected System Forces section");
-            parseSystemForcesStreaming(reader, tag, *system);
+            parseSystemForcesStreaming(reader, tag, *system, deferredForces);
             haveForces = true;
             stage = 4;
         }
@@ -1436,8 +1506,8 @@ State* deserializeStateXmlFast(istream& stream) {
     return parseStateXmlStreaming(stream);
 }
 
-System* deserializeSystemXmlFast(istream& stream) {
-    return parseSystemXmlStreaming(stream);
+System* deserializeSystemXmlFast(istream& stream, vector<SerializationNode>& deferredForces) {
+    return parseSystemXmlStreaming(stream, deferredForces);
 }
 
 } // namespace OpenMM

@@ -88,7 +88,7 @@ protected:
     }
     pos_type seekpos(pos_type position, ios_base::openmode mode = ios_base::in | ios_base::out) override {
         ++seekCount;
-        if (seekCount == failOnSeek)
+        if (seekCount == failOnSeek || (failOnSeek < 0 && seekCount >= -failOnSeek))
             return pos_type(off_type(-1));
         return stringbuf::seekpos(position, mode);
     }
@@ -401,13 +401,13 @@ static void testCompactExceptionParsing() {
     }
     CustomBondForce* unsupported = new CustomBondForce("0");
     unsupported->addBond(0, 1, vector<double>());
-    original->addForce(unsupported); // Reject late, after compact exception parsing succeeded.
+    original->addForce(unsupported); // Defer this force after compact exception parsing succeeded.
     xml = serializeObject(*original, "System", false);
     setFastXml(true);
     FailOnSeekStringBuf buffer(xml, 0);
     istream stream(&buffer);
     unique_ptr<System> fallback(XmlSerializer::deserialize<System>(stream));
-    ASSERT(buffer.usedLegacyReader());
+    ASSERT(!buffer.usedLegacyReader());
     ASSERT_EQUAL(xml, serializeObject(*fallback, "System", false));
 }
 
@@ -442,7 +442,7 @@ static void testCompactExceptionFallback() {
         malformed.replace(malformed.find("</System>"), string("</System>").size(), "</Wrong>");
         ASSERT_EQUAL(outcome(malformed, false), outcome(malformed, true));
         setFastXml(true);
-        FailOnSeekStringBuf buffer(input, 4); // Probe twice, pre-fast rewind, failed fallback rewind.
+        FailOnSeekStringBuf buffer(input, -4); // Deny local and full fallback rewinds.
         istream stream(&buffer);
         assertThrowsOpenMM([&]() { unique_ptr<System> copy(XmlSerializer::deserialize<System>(stream)); });
         ASSERT(!buffer.usedLegacyReader());
@@ -901,7 +901,8 @@ static void testCanonicalBooleanAndCheckedRewind() {
     xml.replace(boolPos, canonical.size(), "usesPeriodic=\"true\"");
 
     setFastXml(true);
-    FailOnSeekStringBuf boolBuffer(xml, 4); // probe x2, pre-fast rewind, fallback rewind
+    // Deny both force-local recovery and the full fallback rewind.
+    FailOnSeekStringBuf boolBuffer(xml, -4);
     istream boolStream(&boolBuffer);
     assertThrowsOpenMM([&]() {
         unique_ptr<System> copy(XmlSerializer::deserialize<System>(boolStream));
