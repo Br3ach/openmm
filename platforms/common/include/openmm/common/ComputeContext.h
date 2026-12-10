@@ -65,6 +65,7 @@ class ThreadPool;
  */
 
 class OPENMM_EXPORT_COMMON ComputeContext {
+    friend class CommonUpdateStateDataKernel;
 public:
     class WorkTask;
     class WorkThread;

@@ -388,7 +388,20 @@ void CommonUpdateStateDataKernel::loadCheckpoint(ContextImpl& context, istream& 
     }
     stream.read(buffer, cc.getVelm().getSize()*cc.getVelm().getElementSize());
     cc.getVelm().upload(buffer);
-    stream.read((char*) &cc.getAtomIndex()[0], sizeof(int)*cc.getAtomIndex().size());
+    {
+        vector<int> atomIndex(cc.getAtomIndex().size());
+        if (!stream.read(reinterpret_cast<char*>(atomIndex.data()), sizeof(int)*atomIndex.size()))
+            throw OpenMMException("Checkpoint ended while reading atom indices");
+        const int numAtoms = cc.getNumAtoms();
+        vector<bool> seen(numAtoms);
+        for (int i = 0; i < numAtoms; i++) {
+            const int index = atomIndex[i];
+            if (index < 0 || index >= numAtoms || seen[index])
+                throw OpenMMException("Checkpoint contains an invalid atom-order permutation");
+            seen[index] = true;
+        }
+        std::copy(atomIndex.begin(), atomIndex.end(), cc.atomIndex.begin());
+    }
     cc.getAtomIndexArray().upload(cc.getAtomIndex());
     stream.read((char*) &cc.getPosCellOffsets()[0], sizeof(mm_int4)*cc.getPosCellOffsets().size());
     Vec3 boxVectors[3];

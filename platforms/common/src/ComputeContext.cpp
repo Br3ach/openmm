@@ -25,6 +25,8 @@
  * -------------------------------------------------------------------------- */
 
 #include "openmm/common/ComputeContext.h"
+#include "MoleculeConnectivity.h"
+#include "VirtualSiteSnapshot.h"
 #include "openmm/common/ContextSelector.h"
 #include "openmm/System.h"
 #include "openmm/VirtualSite.h"
@@ -35,7 +37,6 @@
 #include <cmath>
 #include <set>
 #include <sstream>
-#include <unordered_set>
 #include <utility>
 
 using namespace OpenMM;
@@ -141,65 +142,19 @@ string ComputeContext::intToString(int value) const {
  */
 class ComputeContext::VirtualSiteInfo : public ComputeForceInfo {
 public:
-    VirtualSiteInfo(const System& system) {
-        for (int i = 0; i < system.getNumParticles(); i++) {
-            if (system.isVirtualSite(i)) {
-                const VirtualSite& vsite = system.getVirtualSite(i);
-                siteTypes.push_back(&typeid(vsite));
-                vector<int> particles;
-                particles.push_back(i);
-                for (int j = 0; j < vsite.getNumParticles(); j++)
-                    particles.push_back(vsite.getParticle(j));
-                siteParticles.push_back(particles);
-                vector<double> weights;
-                if (dynamic_cast<const TwoParticleAverageSite*>(&vsite) != NULL) {
-                    // A two particle average.
-
-                    const TwoParticleAverageSite& site = dynamic_cast<const TwoParticleAverageSite&>(vsite);
-                    weights.push_back(site.getWeight(0));
-                    weights.push_back(site.getWeight(1));
-                }
-                else if (dynamic_cast<const ThreeParticleAverageSite*>(&vsite) != NULL) {
-                    // A three particle average.
-
-                    const ThreeParticleAverageSite& site = dynamic_cast<const ThreeParticleAverageSite&>(vsite);
-                    weights.push_back(site.getWeight(0));
-                    weights.push_back(site.getWeight(1));
-                    weights.push_back(site.getWeight(2));
-                }
-                else if (dynamic_cast<const OutOfPlaneSite*>(&vsite) != NULL) {
-                    // An out of plane site.
-
-                    const OutOfPlaneSite& site = dynamic_cast<const OutOfPlaneSite&>(vsite);
-                    weights.push_back(site.getWeight12());
-                    weights.push_back(site.getWeight13());
-                    weights.push_back(site.getWeightCross());
-                }
-                siteWeights.push_back(weights);
-            }
-        }
+    VirtualSiteInfo(const System& system) : sites(system) {
     }
     int getNumParticleGroups() {
-        return siteTypes.size();
+        return sites.getNumParticleGroups();
     }
     void getParticlesInGroup(int index, std::vector<int>& particles) {
-        particles = siteParticles[index];
+        sites.getParticlesInGroup(index, particles);
     }
     bool areGroupsIdentical(int group1, int group2) {
-        if (siteTypes[group1] != siteTypes[group2])
-            return false;
-        int numParticles = siteWeights[group1].size();
-        if (siteWeights[group2].size() != numParticles)
-            return false;
-        for (int i = 0; i < numParticles; i++)
-            if (siteWeights[group1][i] != siteWeights[group2][i])
-                return false;
-        return true;
+        return sites.areGroupsIdentical(group1, group2);
     }
 private:
-    vector<const type_info*> siteTypes;
-    vector<vector<int> > siteParticles;
-    vector<vector<double> > siteWeights;
+    detail::VirtualSiteSnapshot sites;
 };
 
 void ComputeContext::findMoleculeGroups() {
@@ -210,33 +165,27 @@ void ComputeContext::findMoleculeGroups() {
 
         addForce(new VirtualSiteInfo(system));
 
-        // First make a list of every other atom to which each atom is connect by a constraint or force group.
-
-        vector<unordered_set<int> > atomBondSets(system.getNumParticles());
-        for (int i = 0; i < system.getNumConstraints(); i++) {
-            int particle1, particle2;
-            double distance;
-            system.getConstraintParameters(i, particle1, particle2, distance);
-            atomBondSets[particle1].insert(particle2);
-            atomBondSets[particle2].insert(particle1);
-        }
-        for (auto force : forces) {
-            vector<int> particles;
-            for (int j = 0; j < force->getNumParticleGroups(); j++) {
-                force->getParticlesInGroup(j, particles);
-                for (int k = 1; k < (int) particles.size(); k++) {
-                    atomBondSets[particles[k]].insert(particles[k-1]);
-                    atomBondSets[particles[k-1]].insert(particles[k]);
+        // Join connectivity directly without per-particle hash sets or adjacency copies.
+        vector<vector<int> > atomIndices;
+        {
+            OpenMM::detail::MoleculeConnectivity connectivity(numAtoms);
+            for (int i = 0; i < system.getNumConstraints(); i++) {
+                int particle1, particle2;
+                double distance;
+                system.getConstraintParameters(i, particle1, particle2, distance);
+                connectivity.connect(particle1, particle2);
+            }
+            for (auto force : forces) {
+                vector<int> particles;
+                for (int j = 0; j < force->getNumParticleGroups(); j++) {
+                    force->getParticlesInGroup(j, particles);
+                    for (int k = 1; k < (int) particles.size(); k++)
+                        connectivity.connect(particles[k], particles[k-1]);
                 }
             }
+            atomIndices = connectivity.createMolecules();
         }
-        vector<vector<int> > atomBonds(system.getNumParticles());
-        for (int i = 0; i < system.getNumParticles(); i++)
-            atomBonds[i].insert(atomBonds[i].begin(), atomBondSets[i].begin(),atomBondSets[i].end());
 
-        // Now identify atoms by which molecule they belong to.
-
-        vector<vector<int> > atomIndices = ContextImpl::findMolecules(numAtoms, atomBonds);
         int numMolecules = atomIndices.size();
         vector<int> atomMolecule(numAtoms);
         for (int i = 0; i < (int) atomIndices.size(); i++)
@@ -247,7 +196,7 @@ void ComputeContext::findMoleculeGroups() {
 
         molecules.resize(numMolecules);
         for (int i = 0; i < numMolecules; i++) {
-            molecules[i].atoms = atomIndices[i];
+            molecules[i].atoms = std::move(atomIndices[i]);
             molecules[i].groups.resize(forces.size());
         }
         for (int i = 0; i < system.getNumConstraints(); i++) {
@@ -268,7 +217,7 @@ void ComputeContext::findMoleculeGroups() {
 
     // Sort them into groups of identical molecules.
 
-    vector<Molecule> uniqueMolecules;
+    vector<int> uniqueMolecules;
     vector<vector<int> > moleculeInstances;
     vector<vector<int> > moleculeOffsets;
     for (int molIndex = 0; molIndex < (int) molecules.size(); molIndex++) {
@@ -278,7 +227,7 @@ void ComputeContext::findMoleculeGroups() {
 
         bool isNew = true;
         for (int j = 0; j < (int) uniqueMolecules.size() && isNew; j++) {
-            Molecule& mol2 = uniqueMolecules[j];
+            Molecule& mol2 = molecules[uniqueMolecules[j]];
             bool identical = (mol.atoms.size() == mol2.atoms.size() && mol.constraints.size() == mol2.constraints.size());
 
             // See if the atoms are identical.
@@ -326,7 +275,7 @@ void ComputeContext::findMoleculeGroups() {
             }
         }
         if (isNew) {
-            uniqueMolecules.push_back(mol);
+            uniqueMolecules.push_back(molIndex);
             moleculeInstances.push_back(vector<int>());
             moleculeInstances[moleculeInstances.size()-1].push_back(molIndex);
             moleculeOffsets.push_back(vector<int>());
@@ -336,9 +285,9 @@ void ComputeContext::findMoleculeGroups() {
     moleculeGroups.resize(moleculeInstances.size());
     for (int i = 0; i < (int) moleculeInstances.size(); i++)
     {
-        moleculeGroups[i].instances = moleculeInstances[i];
-        moleculeGroups[i].offsets = moleculeOffsets[i];
-        vector<int>& atoms = uniqueMolecules[i].atoms;
+        moleculeGroups[i].instances = std::move(moleculeInstances[i]);
+        moleculeGroups[i].offsets = std::move(moleculeOffsets[i]);
+        vector<int>& atoms = molecules[uniqueMolecules[i]].atoms;
         moleculeGroups[i].atoms.resize(atoms.size());
         for (int j = 0; j < (int) atoms.size(); j++)
             moleculeGroups[i].atoms[j] = atoms[j]-atoms[0];
@@ -475,17 +424,14 @@ void ComputeContext::resetAtomOrder() {
 
 void ComputeContext::validateAtomOrder() {
     for (auto& mol : moleculeGroups) {
-        for (int atom : mol.atoms) {
-            set<int> identical;
+        // Offsets are appended in ascending molecule-minimum order and never reordered.
+        for (int atom : mol.atoms)
             for (int offset : mol.offsets)
-                identical.insert(atom+offset);
-            for (int i : identical)
-                if (identical.find(atomIndex[i]) == identical.end()) {
+                if (!binary_search(mol.offsets.begin(), mol.offsets.end(), static_cast<long long>(atomIndex[atom+offset])-atom)) {
                     resetAtomOrder();
                     reorderAtoms();
                     return;
                 }
-        }
     }
 }
 
@@ -515,12 +461,13 @@ void ComputeContext::reorderAtomsImpl() {
 
     // Find the range of positions and the number of bins along each axis.
 
+    const bool mixedPrecision = getUseMixedPrecision();
     vector<Real4> oldPosq(paddedNumAtoms);
-    vector<Real4> oldPosqCorrection(paddedNumAtoms);
+    vector<Real4> oldPosqCorrection(mixedPrecision ? paddedNumAtoms : 0);
     vector<Mixed4> oldVelm(paddedNumAtoms);
     getPosq().download(oldPosq);
     getVelm().download(oldVelm);
-    if (getUseMixedPrecision())
+    if (mixedPrecision)
         getPosqCorrection().download(oldPosqCorrection);
     Real minx = oldPosq[0].x, maxx = oldPosq[0].x;
     Real miny = oldPosq[0].y, maxy = oldPosq[0].y;
@@ -550,9 +497,7 @@ void ComputeContext::reorderAtomsImpl() {
 
     
     vector<int> originalIndex(numAtoms);
-    vector<Real4> newPosq(paddedNumAtoms, Real4(0,0,0,0));
-    vector<Real4> newPosqCorrection(paddedNumAtoms, Real4(0,0,0,0));
-    vector<Mixed4> newVelm(paddedNumAtoms, Mixed4(0,0,0,0));
+    vector<int> sourceIndex(numAtoms, -1);
     vector<mm_int4> newCellOffsets(numAtoms);
     for (auto& mol : moleculeGroups) {
         // Find the center of each molecule.
@@ -654,26 +599,54 @@ void ComputeContext::reorderAtomsImpl() {
                 int oldIndex = mol.offsets[molBins[i].second]+atom;
                 int newIndex = mol.offsets[i]+atom;
                 originalIndex[newIndex] = atomIndex[oldIndex];
-                newPosq[newIndex] = oldPosq[oldIndex];
-                if (getUseMixedPrecision())
-                    newPosqCorrection[newIndex] = oldPosqCorrection[oldIndex];
-                newVelm[newIndex] = oldVelm[oldIndex];
+                sourceIndex[newIndex] = oldIndex;
                 newCellOffsets[newIndex] = posCellOffsets[oldIndex];
             }
         }
     }
 
-    // Update the arrays.
+    // Apply each disjoint cycle to the downloaded arrays. Mark each consumed
+    // entry as an identity mapping so no second copy is needed.
+    for (int start = 0; start < numAtoms; start++) {
+        if (sourceIndex[start] == start)
+            continue;
+        const Real4 firstPosition = oldPosq[start];
+        const Real4 firstCorrection = mixedPrecision ? oldPosqCorrection[start] : Real4(0,0,0,0);
+        const Mixed4 firstVelocity = oldVelm[start];
+        int destination = start;
+        while (sourceIndex[destination] != start) {
+            const int source = sourceIndex[destination];
+            if (source < 0 || source == destination)
+                throw OpenMMException("Invalid atom permutation during reordering");
+            oldPosq[destination] = oldPosq[source];
+            if (mixedPrecision)
+                oldPosqCorrection[destination] = oldPosqCorrection[source];
+            oldVelm[destination] = oldVelm[source];
+            sourceIndex[destination] = destination;
+            destination = source;
+        }
+        oldPosq[destination] = firstPosition;
+        if (mixedPrecision)
+            oldPosqCorrection[destination] = firstCorrection;
+        oldVelm[destination] = firstVelocity;
+        sourceIndex[destination] = destination;
+    }
+    fill(oldPosq.begin()+numAtoms, oldPosq.end(), Real4(0,0,0,0));
+    if (mixedPrecision)
+        fill(oldPosqCorrection.begin()+numAtoms, oldPosqCorrection.end(), Real4(0,0,0,0));
+    fill(oldVelm.begin()+numAtoms, oldVelm.end(), Mixed4(0,0,0,0));
+
+    // Publish only after all host allocations and downloads have completed.
 
     ContextSelector selector(*this);
     for (int i = 0; i < numAtoms; i++) {
         atomIndex[i] = originalIndex[i];
         posCellOffsets[i] = newCellOffsets[i];
     }
-    getPosq().upload(newPosq);
-    if (getUseMixedPrecision())
-        getPosqCorrection().upload(newPosqCorrection);
-    getVelm().upload(newVelm);
+    getPosq().upload(oldPosq);
+    if (mixedPrecision)
+        getPosqCorrection().upload(oldPosqCorrection);
+    getVelm().upload(oldVelm);
     getAtomIndexArray().upload(atomIndex);
     for (auto listener : reorderListeners)
         listener->execute();
