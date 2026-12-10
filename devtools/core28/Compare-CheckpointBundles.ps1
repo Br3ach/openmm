@@ -9,20 +9,45 @@ $ErrorActionPreference = 'Stop'
 $Reference = (Resolve-Path -LiteralPath $Reference).Path
 $Candidate = (Resolve-Path -LiteralPath $Candidate).Path
 $WorkDir = (New-Item -ItemType Directory -Path $WorkDir -ErrorAction Stop).FullName
-$env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
 $raw = Join-Path $WorkDir 'runs.jsonl'
 
 function Invoke-CheckpointCase($directory, $test, $precision, $mode, $file) {
-    $env:OPENMM_PLUGIN_DIR = $directory
-    $env:CUDA_CACHE_PATH = Join-Path $WorkDir ("jit-cache-" + (Split-Path -Leaf $directory))
+    $arm = if ($directory -eq $Reference) { 'reference' } else { 'candidate' }
+    $armDir = Join-Path $WorkDir $arm
+    $tempDirectory = (New-Item -ItemType Directory -Path (Join-Path $armDir 'temp') -Force).FullName
+    $kernelCache = (New-Item -ItemType Directory -Path (Join-Path $armDir 'openmm-cache') -Force).FullName
+    $driverCache = (New-Item -ItemType Directory -Path (Join-Path $armDir 'cuda-cache') -Force).FullName
+    $previous = @{
+        PATH = $env:PATH
+        OPENMM_PLUGIN_DIR = $env:OPENMM_PLUGIN_DIR
+        OPENMM_CACHE_DIR = $env:OPENMM_CACHE_DIR
+        CUDA_CACHE_PATH = $env:CUDA_CACHE_PATH
+        TEMP = $env:TEMP
+        TMP = $env:TMP
+    }
     $exe = Join-Path $directory "$test.exe"
     Push-Location -LiteralPath $directory
     try {
+        $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+        $env:OPENMM_PLUGIN_DIR = $directory
+        $env:OPENMM_CACHE_DIR = $kernelCache
+        $env:CUDA_CACHE_PATH = $driverCache
+        $env:TEMP = $tempDirectory
+        $env:TMP = $tempDirectory
         $output = & $exe $precision $mode $file 2>&1
         $status = $LASTEXITCODE
     }
     finally {
         Pop-Location
+        foreach ($name in $previous.Keys) {
+            $environmentPath = "Env:$name"
+            if ($null -eq $previous[$name]) {
+                Remove-Item -LiteralPath $environmentPath -ErrorAction SilentlyContinue
+            }
+            else {
+                Set-Item -LiteralPath $environmentPath -Value $previous[$name]
+            }
+        }
     }
     $line = $output | Where-Object { "$_" -match '^\{' } | Select-Object -Last 1
     $parsed = if ($line) { $line | ConvertFrom-Json }

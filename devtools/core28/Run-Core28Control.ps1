@@ -42,15 +42,24 @@ $launch = @{
     RedirectStandardError = Join-Path $Evidence 'stderr.log'
 }
 $timer = [Diagnostics.Stopwatch]::StartNew()
+$tempDirectory = (New-Item -ItemType Directory -Path (Join-Path $Stage 'temp')).FullName
+$driverCache = (New-Item -ItemType Directory -Path (Join-Path $Stage 'cuda-cache')).FullName
+$kernelCache = (New-Item -ItemType Directory -Path (Join-Path $Stage 'openmm-cache')).FullName
 $previous = @{
     PATH = $env:PATH
     OPENMM_PLUGIN_DIR = $env:OPENMM_PLUGIN_DIR
+    OPENMM_CACHE_DIR = $env:OPENMM_CACHE_DIR
     CUDA_CACHE_PATH = $env:CUDA_CACHE_PATH
+    TEMP = $env:TEMP
+    TMP = $env:TMP
 }
 try {
     $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
     $env:OPENMM_PLUGIN_DIR = $Stage
-    $env:CUDA_CACHE_PATH = Join-Path $Stage 'jit-cache'
+    $env:OPENMM_CACHE_DIR = $kernelCache
+    $env:CUDA_CACHE_PATH = $driverCache
+    $env:TEMP = $tempDirectory
+    $env:TMP = $tempDirectory
     $process = Start-Process @launch
 }
 finally {
