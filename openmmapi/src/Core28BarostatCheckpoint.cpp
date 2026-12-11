@@ -116,7 +116,7 @@ vector<Core28BarostatCheckpoint::Barostat> Core28BarostatCheckpoint::getBarostat
 
 bool Core28BarostatCheckpoint::enabled() {
     const char* value = getenv("OPENMM_CORE28_BAROSTAT_CHECKPOINT");
-    return value != nullptr && strcmp(value, "1") == 0;
+    return value == nullptr || strcmp(value, "1") == 0;
 }
 
 void Core28BarostatCheckpoint::write(ostream& stream, const vector<ForceImpl*>& forces) {
