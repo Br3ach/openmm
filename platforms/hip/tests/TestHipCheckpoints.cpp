@@ -30,8 +30,10 @@
  * USE OR OTHER DEALINGS IN THE SOFTWARE.                                     *
  * -------------------------------------------------------------------------- */
 
+#include "HipContext.h"
 #include "HipTests.h"
 #include "TestCheckpoints.h"
 
 void runPlatformTests() {
+    testNeighborListCheckpoint<HipPlatform>();
 }

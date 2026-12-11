@@ -32,12 +32,18 @@
 #include "openmm/internal/AssertionUtilities.h"
 #include "openmm/AndersenThermostat.h"
 #include "openmm/Context.h"
+#include "openmm/internal/ContextImpl.h"
 #include "openmm/LangevinIntegrator.h"
+#include "openmm/LangevinMiddleIntegrator.h"
 #include "openmm/NonbondedForce.h"
 #include "openmm/System.h"
 #include "openmm/VerletIntegrator.h"
 #include "sfmt/SFMT.h"
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <vector>
 
@@ -268,6 +274,132 @@ void testLangevin() {
     integrator.step(10);
     State s4 = context.getState(State::Positions | State::Velocities | State::Parameters);
     compareStates(s2, s4);
+}
+
+static void assertExactCheckpointVectors(const vector<Vec3>& expected, const vector<Vec3>& found, const string& quantity, long long step) {
+    ASSERT_EQUAL(expected.size(), found.size());
+    for (size_t i = 0; i < expected.size(); i++)
+        for (int j = 0; j < 3; j++)
+            if (!std::isfinite(expected[i][j]) || expected[i][j] != found[i][j]) {
+                stringstream message;
+                message << quantity << " differ at step " << step << ", particle " << i << ", component " << j
+                        << std::setprecision(17) << ": expected " << expected[i][j] << ", found " << found[i][j];
+                throw OpenMMException(message.str());
+            }
+}
+
+static void assertExactCheckpointState(const State& expected, const State& found) {
+    const long long step = expected.getStepCount();
+    ASSERT_EQUAL(step, found.getStepCount());
+    ASSERT_EQUAL(expected.getTime(), found.getTime());
+    vector<Vec3> expectedBox(3), foundBox(3);
+    expected.getPeriodicBoxVectors(expectedBox[0], expectedBox[1], expectedBox[2]);
+    found.getPeriodicBoxVectors(foundBox[0], foundBox[1], foundBox[2]);
+    assertExactCheckpointVectors(expectedBox, foundBox, "Box vectors", step);
+    assertExactCheckpointVectors(expected.getPositions(), found.getPositions(), "Positions", step);
+    assertExactCheckpointVectors(expected.getVelocities(), found.getVelocities(), "Velocities", step);
+    assertExactCheckpointVectors(expected.getForces(), found.getForces(), "Forces", step);
+}
+
+struct CheckpointTestPlatformAccess : Platform {
+    template <class BackendPlatform>
+    static typename BackendPlatform::PlatformData& getData(Context& context) {
+        ContextImpl& (Platform::*getImpl)(Context&) const = &CheckpointTestPlatformAccess::getContextImpl;
+        auto& impl = (context.getPlatform().*getImpl)(context);
+        return *static_cast<typename BackendPlatform::PlatformData*>(impl.getPlatformData());
+    }
+};
+
+// Use a periodic system with nontrivial padded neighbor lists.  Test a reader
+// that already built a list, then compare a continuation without force queries.
+template <class BackendPlatform>
+void testNeighborListCheckpoint() {
+    const int side = 16;
+    const double spacing = 0.32;
+    const double box = side*spacing;
+    System system;
+    system.setDefaultPeriodicBoxVectors(Vec3(box, 0, 0), Vec3(0, box, 0), Vec3(0, 0, box));
+    auto* nonbonded = new NonbondedForce();
+    system.addForce(nonbonded);
+    nonbonded->setNonbondedMethod(NonbondedForce::PME);
+    nonbonded->setCutoffDistance(1.0);
+    OpenMM_SFMT::SFMT sfmt;
+    init_gen_rand(2920, sfmt);
+    vector<Vec3> positions;
+    for (int x = 0; x < side; x++)
+        for (int y = 0; y < side; y++)
+            for (int z = 0; z < side; z++) {
+                system.addParticle(20.0);
+                nonbonded->addParticle((x+y+z)%2 == 0 ? 0.15 : -0.15, 0.30, 0.08);
+                const double dx = 0.04*genrand_real2(sfmt)-0.02;
+                const double dy = 0.04*genrand_real2(sfmt)-0.02;
+                const double dz = 0.04*genrand_real2(sfmt)-0.02;
+                positions.emplace_back(x*spacing+dx, y*spacing+dy, z*spacing+dz);
+            }
+
+    // Keep the requested test precision, including OpenCL devices that only
+    // support single precision.  An exact comparison uses one device.
+    const string device = platform.getPropertyDefaultValue("DeviceIndex");
+    map<string, string> properties{{"DeviceIndex", device.substr(0, device.find(','))}, {"UseCpuPme", "false"}};
+    const auto& names = platform.getPropertyNames();
+    if (find(names.begin(), names.end(), "DeterministicForces") != names.end())
+        properties["DeterministicForces"] = "true";
+
+    LangevinMiddleIntegrator writerIntegrator(200, 1, 0.002);
+    writerIntegrator.setRandomNumberSeed(49);
+    Context writer(system, writerIntegrator, platform, properties);
+    writer.setPositions(positions);
+    writer.setVelocitiesToTemperature(200, 113);
+    writerIntegrator.step(50);
+
+    const int fields = State::Positions | State::Velocities | State::Forces;
+    {
+        LangevinMiddleIntegrator readerIntegrator(200, 1, 0.002);
+        readerIntegrator.setRandomNumberSeed(49);
+        Context reader(system, readerIntegrator, platform, properties);
+        reader.setPositions(positions);
+        reader.setVelocitiesToTemperature(200, 527);
+        readerIntegrator.step(10);
+        for (int i = 0; i < 20; i++) {
+            writerIntegrator.step(2);
+            stringstream checkpoint(ios_base::out | ios_base::in | ios_base::binary);
+            writer.createCheckpoint(checkpoint);
+            reader.loadCheckpoint(checkpoint);
+            assertExactCheckpointState(writer.getState(fields), reader.getState(fields));
+        }
+    }
+
+    writerIntegrator.step(1);
+    stringstream checkpoint(ios_base::out | ios_base::in | ios_base::binary);
+    writer.createCheckpoint(checkpoint);
+    LangevinMiddleIntegrator readerIntegrator(200, 1, 0.002);
+    readerIntegrator.setRandomNumberSeed(49);
+    Context reader(system, readerIntegrator, platform, properties);
+    reader.loadCheckpoint(checkpoint);
+    writerIntegrator.step(100);
+    readerIntegrator.step(100);
+    assertExactCheckpointState(writer.getState(fields), reader.getState(fields));
+
+    auto& writerComputeContext = *CheckpointTestPlatformAccess::getData<BackendPlatform>(writer).contexts.at(0);
+    auto& readerComputeContext = *CheckpointTestPlatformAccess::getData<BackendPlatform>(reader).contexts.at(0);
+    for (bool queueInWriter : {true, false}) {
+        // Consume any reorder requested by the preceding force query first.
+        writerIntegrator.step(1);
+        readerIntegrator.step(1);
+        const auto orderBeforeSave = writerComputeContext.getAtomIndex();
+        (queueInWriter ? writerComputeContext : readerComputeContext).forceReorder();
+        stringstream pendingCheckpoint(ios_base::out | ios_base::in | ios_base::binary);
+        writer.createCheckpoint(pendingCheckpoint);
+        reader.loadCheckpoint(pendingCheckpoint);
+        ASSERT_EQUAL_CONTAINERS(orderBeforeSave, writerComputeContext.getAtomIndex());
+        ASSERT_EQUAL(writerComputeContext.getStepsSinceReorder(), readerComputeContext.getStepsSinceReorder());
+        writerIntegrator.step(1);
+        readerIntegrator.step(1);
+        if (queueInWriter)
+            ASSERT_EQUAL(0, writerComputeContext.getStepsSinceReorder());
+        ASSERT_EQUAL(writerComputeContext.getStepsSinceReorder(), readerComputeContext.getStepsSinceReorder());
+        assertExactCheckpointState(writer.getState(fields), reader.getState(fields));
+    }
 }
 
 void runPlatformTests();

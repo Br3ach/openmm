@@ -59,6 +59,7 @@ public:
     std::vector<std::string> getKernelNames();
     Vec3 computeCurrentPressure(ContextImpl& context);
 private:
+    friend struct Core28BarostatCheckpoint;
     const MonteCarloMembraneBarostat& owner;
     int step, numAttempted[3], numAccepted[3];
     double volumeScale[3];

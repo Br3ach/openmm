@@ -26,6 +26,7 @@
 
 #include "OpenCLKernelFactory.h"
 #include "OpenCLParallelKernels.h"
+#include "../../common/src/GpuCheckpointUpdateStateDataKernel.h"
 #include "openmm/common/CommonKernels.h"
 #include "openmm/common/CommonParallelKernels.h"
 #include "openmm/common/CommonCalcCustomGBForceKernel.h"
@@ -77,7 +78,7 @@ KernelImpl* OpenCLKernelFactory::createKernelImpl(std::string name, const Platfo
     if (name == CalcForcesAndEnergyKernel::Name())
         return new OpenCLCalcForcesAndEnergyKernel(name, platform, cl);
     if (name == UpdateStateDataKernel::Name())
-        return new CommonUpdateStateDataKernel(name, platform, cl);
+        return new GpuCheckpointUpdateStateDataKernel<OpenCLContext>(name, platform, cl);
     if (name == ApplyConstraintsKernel::Name())
         return new CommonApplyConstraintsKernel(name, platform, cl);
     if (name == VirtualSitesKernel::Name())

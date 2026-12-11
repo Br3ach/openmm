@@ -28,6 +28,7 @@
 #include "CudaKernels.h"
 #include "CudaParallelKernels.h"
 #include "CudaPlatform.h"
+#include "../../common/src/GpuCheckpointUpdateStateDataKernel.h"
 #include "openmm/common/CommonKernels.h"
 #include "openmm/common/CommonParallelKernels.h"
 #include "openmm/common/CommonCalcCustomGBForceKernel.h"
@@ -79,7 +80,7 @@ KernelImpl* CudaKernelFactory::createKernelImpl(std::string name, const Platform
     if (name == CalcForcesAndEnergyKernel::Name())
         return new CudaCalcForcesAndEnergyKernel(name, platform, cu);
     if (name == UpdateStateDataKernel::Name())
-        return new CommonUpdateStateDataKernel(name, platform, cu);
+        return new GpuCheckpointUpdateStateDataKernel<CudaContext>(name, platform, cu);
     if (name == ApplyConstraintsKernel::Name())
         return new CommonApplyConstraintsKernel(name, platform, cu);
     if (name == VirtualSitesKernel::Name())

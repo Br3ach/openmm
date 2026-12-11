@@ -29,8 +29,10 @@
  * USE OR OTHER DEALINGS IN THE SOFTWARE.                                     *
  * -------------------------------------------------------------------------- */
 
+#include "CudaContext.h"
 #include "CudaTests.h"
 #include "TestCheckpoints.h"
 
 void runPlatformTests() {
+    testNeighborListCheckpoint<CudaPlatform>();
 }

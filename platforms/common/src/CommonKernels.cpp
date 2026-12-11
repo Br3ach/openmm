@@ -337,6 +337,11 @@ void CommonUpdateStateDataKernel::createCheckpoint(ContextImpl& context, ostream
     long long stepCount = cc.getStepCount();
     stream.write((char*) &stepCount, sizeof(long long));
     int stepsSinceReorder = cc.getStepsSinceReorder();
+    // Record a queued reorder as due in the existing age field. Both branches
+    // then reorder in the integrator, where cached forces are handled.
+    if (stepsSinceReorder < ComputeContext::AtomReorderInterval && cc.forceNextReorder &&
+            cc.getNumAtoms() > 0 && cc.getNonbondedUtilities().getUseCutoff())
+        stepsSinceReorder = ComputeContext::AtomReorderInterval;
     stream.write((char*) &stepsSinceReorder, sizeof(int));
     char* buffer = (char*) cc.getPinnedBuffer();
     cc.getPosq().download(buffer);
@@ -354,6 +359,8 @@ void CommonUpdateStateDataKernel::createCheckpoint(ContextImpl& context, ostream
     stream.write((char*) boxVectors, 3*sizeof(Vec3));
     cc.getIntegrationUtilities().createCheckpoint(stream);
     SimTKOpenMMUtilities::createCheckpoint(stream);
+    if (stream)
+        cc.setStepsSinceReorder(stepsSinceReorder);
 }
 
 void CommonUpdateStateDataKernel::loadCheckpoint(ContextImpl& context, istream& stream) {
@@ -410,6 +417,11 @@ void CommonUpdateStateDataKernel::loadCheckpoint(ContextImpl& context, istream& 
         ctx->setPeriodicBoxVectors(boxVectors[0], boxVectors[1], boxVectors[2]);
     cc.getIntegrationUtilities().loadCheckpoint(stream);
     SimTKOpenMMUtilities::loadCheckpoint(stream);
+    // A reused Context can have a reorder queued for its previous atom order.
+    // Drop that request before validating the restored order.
+    if (stream)
+        for (auto ctx : contexts)
+            ctx->forceNextReorder = false;
     for (auto listener : cc.getReorderListeners())
         listener->execute();
     cc.validateAtomOrder();

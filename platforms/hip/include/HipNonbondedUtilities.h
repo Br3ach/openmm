@@ -41,6 +41,7 @@
 namespace OpenMM {
 
 class HipContext;
+template <class BackendContext> class GpuCheckpointUpdateStateDataKernel;
 
 /**
  * This class provides a generic interface for calculating nonbonded interactions.  It does this in two
@@ -309,6 +310,7 @@ public:
      */
     void setKernelSource(const std::string& source);
 private:
+    friend class GpuCheckpointUpdateStateDataKernel<HipContext>;
     class KernelSet;
     class BlockSortTrait;
     HipContext& context;

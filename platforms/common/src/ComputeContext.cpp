@@ -441,7 +441,7 @@ void ComputeContext::forceReorder() {
 
 void ComputeContext::reorderAtoms() {
     atomsWereReordered = false;
-    if (numAtoms == 0 || !getNonbondedUtilities().getUseCutoff() || (stepsSinceReorder < 250 && !forceNextReorder)) {
+    if (numAtoms == 0 || !getNonbondedUtilities().getUseCutoff() || (stepsSinceReorder < AtomReorderInterval && !forceNextReorder)) {
         stepsSinceReorder++;
         return;
     }

@@ -124,7 +124,8 @@ CudaPlatform::CudaPlatform() {
     setPropertyDefaultValue(CudaPrecision(), "single");
     setPropertyDefaultValue(CudaUseCpuPme(), "false");
     setPropertyDefaultValue(CudaDisablePmeStream(), "false");
-    setPropertyDefaultValue(CudaDeterministicForces(), "false");
+    // Core28 restart qualification uses deterministic CUDA force calculations.
+    setPropertyDefaultValue(CudaDeterministicForces(), "true");
     setPropertyDefaultValue(CudaCompiler(), "");
     setPropertyDefaultValue(CudaHostCompiler(), "");
 #ifdef _MSC_VER

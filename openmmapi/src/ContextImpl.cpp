@@ -29,6 +29,7 @@
  * USE OR OTHER DEALINGS IN THE SOFTWARE.                                     *
  * -------------------------------------------------------------------------- */
 
+#include "Core28BarostatCheckpoint.h"
 #include "openmm/Force.h"
 #include "openmm/Integrator.h"
 #include "openmm/OpenMMException.h"
@@ -503,7 +504,12 @@ void ContextImpl::createCheckpoint(ostream& stream) {
     }
     updateStateDataKernel.getAs<UpdateStateDataKernel>().createCheckpoint(*this, stream);
     integrator.createCheckpoint(stream);
+    const bool writeBarostatCheckpoint = Core28BarostatCheckpoint::enabled();
+    if (writeBarostatCheckpoint)
+        Core28BarostatCheckpoint::write(stream, forceImpls);
     stream.flush();
+    if (writeBarostatCheckpoint && !stream)
+        throw OpenMMException("Could not flush the Core28 barostat checkpoint");
 }
 
 void ContextImpl::loadCheckpoint(istream& stream) {
@@ -530,6 +536,8 @@ void ContextImpl::loadCheckpoint(istream& stream) {
     }
     updateStateDataKernel.getAs<UpdateStateDataKernel>().loadCheckpoint(*this, stream);
     integrator.loadCheckpoint(stream);
+    if (Core28BarostatCheckpoint::enabled())
+        Core28BarostatCheckpoint::load(stream, forceImpls);
     hasSetPositions = true;
     integrator.stateChanged(State::Positions);
     integrator.stateChanged(State::Velocities);

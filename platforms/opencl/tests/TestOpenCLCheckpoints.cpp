@@ -29,8 +29,10 @@
  * USE OR OTHER DEALINGS IN THE SOFTWARE.                                     *
  * -------------------------------------------------------------------------- */
 
+#include "OpenCLContext.h"
 #include "OpenCLTests.h"
 #include "TestCheckpoints.h"
 
 void runPlatformTests() {
+    testNeighborListCheckpoint<OpenCLPlatform>();
 }

@@ -591,6 +591,7 @@ public:
      */
     virtual void flushQueue() = 0;
 protected:
+    enum { AtomReorderInterval = 250 };
     struct Molecule;
     struct MoleculeGroup;
     class VirtualSiteInfo;

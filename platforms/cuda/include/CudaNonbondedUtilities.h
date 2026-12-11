@@ -40,6 +40,7 @@
 namespace OpenMM {
     
 class CudaContext;
+template <class BackendContext> class GpuCheckpointUpdateStateDataKernel;
 
 /**
  * This class provides a generic interface for calculating nonbonded interactions.  It does this in two
@@ -308,6 +309,7 @@ public:
      */
     void setKernelSource(const std::string& source);
 private:
+    friend class GpuCheckpointUpdateStateDataKernel<CudaContext>;
     class KernelSet;
     class BlockSortTrait;
     CudaContext& context;

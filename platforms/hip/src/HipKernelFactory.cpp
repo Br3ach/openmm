@@ -29,6 +29,7 @@
 #include "HipKernels.h"
 #include "HipParallelKernels.h"
 #include "HipPlatform.h"
+#include "../../common/src/GpuCheckpointUpdateStateDataKernel.h"
 #include "openmm/common/CommonKernels.h"
 #include "openmm/common/CommonParallelKernels.h"
 #include "openmm/common/CommonCalcCustomGBForceKernel.h"
@@ -80,7 +81,7 @@ KernelImpl* HipKernelFactory::createKernelImpl(std::string name, const Platform&
     if (name == CalcForcesAndEnergyKernel::Name())
         return new HipCalcForcesAndEnergyKernel(name, platform, cu);
     if (name == UpdateStateDataKernel::Name())
-        return new CommonUpdateStateDataKernel(name, platform, cu);
+        return new GpuCheckpointUpdateStateDataKernel<HipContext>(name, platform, cu);
     if (name == ApplyConstraintsKernel::Name())
         return new CommonApplyConstraintsKernel(name, platform, cu);
     if (name == VirtualSitesKernel::Name())

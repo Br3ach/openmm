@@ -59,6 +59,7 @@ public:
     std::vector<std::string> getKernelNames();
     void computeCurrentPressure(ContextImpl& context, std::vector<double>& pressure);
 private:
+    friend struct Core28BarostatCheckpoint;
     double computePressureComponent(ContextImpl& context, double delta, int component);
     void setBoxVectors(ContextImpl& context, Vec3 a, Vec3 b, Vec3 c);
     const MonteCarloFlexibleBarostat& owner;
