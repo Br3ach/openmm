@@ -48,8 +48,7 @@
 using namespace OpenMM;
 using namespace std;
 
-void testNeighborList(bool periodic, bool triclinic) {
-    const int numParticles = 500;
+void testNeighborList(bool periodic, bool triclinic, int numParticles = 500, bool onBoxFaces = false) {
     const float cutoff = 2.0f;
     Vec3 boxVectors[3];
     if (triclinic) {
@@ -70,6 +69,11 @@ void testNeighborList(bool periodic, bool triclinic) {
     for (int i = 0; i < 4*numParticles; i++)
         if (i%4 < 3)
             positions[i] = boxSize[i%4]*genrand_real2(sfmt);
+    if (onBoxFaces) {
+        // Wrapped positions just below the upper faces can round up in single precision.
+        positions[1] = boxSize[1];
+        positions[6] = boxSize[2];
+    }
     vector<set<int> > exclusions(numParticles);
     for (int i = 0; i < numParticles; i++) {
         int num = min(i+1, 10);
@@ -128,6 +132,8 @@ int main() {
         testNeighborList(false, false);
         testNeighborList(true, false);
         testNeighborList(true, true);
+        testNeighborList(true, true, 500, true);
+        testNeighborList(true, true, 64); // Sparse system with wide blocks.
     }
     catch(const exception& e) {
         cout << "exception: " << e.what() << endl;

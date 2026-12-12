@@ -54,7 +54,44 @@ void testSharedExclusions() {
     ASSERT_EQUAL_TOL(ONE_4PI_EPS0*(1.0+4.0)*erf(2.0*0.5)/0.5, energy, TOL);
 }
 
+void testMovedPair(bool periodic) {
+    // Both particles move just over half the neighbor list padding.  Their
+    // nearest images enter the cutoff, so the list must be rebuilt.
+    System system;
+    system.setDefaultPeriodicBoxVectors(Vec3(12, 0, 0), Vec3(0, 12, 0), Vec3(3, 0, 12));
+    NonbondedForce* force = new NonbondedForce();
+    system.addForce(force);
+    force->setNonbondedMethod(periodic ? NonbondedForce::CutoffPeriodic : NonbondedForce::CutoffNonPeriodic);
+    force->setCutoffDistance(1.0);
+    force->setUseDispersionCorrection(false);
+    vector<Vec3> positions;
+    for (int i = 0; i < 64; i++) {
+        system.addParticle(1.0);
+        force->addParticle(i < 2 ? 1 : 0, 0.2, 0);
+        // Separate the two clusters so the pair isn't already in a shared block.
+        double x = (i%2 ? -1 : 1)*(0.8+0.01*(i/2%4));
+        positions.push_back(Vec3(x, 0.01*(i/8%4), 0.01*(i/32)));
+    }
+    positions[0] = Vec3(0.63, 0, 0);
+    positions[1] = Vec3(periodic ? 11.37 : -0.63, 0, 0);
+    VerletIntegrator integrator(0.001);
+    Context context(system, integrator, platform);
+    context.setPositions(positions);
+    ASSERT_EQUAL(0.0, context.getState(State::Energy).getPotentialEnergy());
+    positions[0][0] -= 0.145;
+    positions[1][0] += 0.145;
+    context.setPositions(positions);
+    State moved = context.getState(State::Forces);
+    context.reinitialize();
+    context.setPositions(positions);
+    State fresh = context.getState(State::Forces);
+    ASSERT(fresh.getForces()[0][0] > 0);
+    ASSERT_EQUAL_VEC(fresh.getForces()[0], moved.getForces()[0], TOL);
+}
+
 void runPlatformTests() {
+    testMovedPair(false);
+    testMovedPair(true);
     testSharedExclusions();
     testHugeSystem();
 }

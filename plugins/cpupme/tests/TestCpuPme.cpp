@@ -565,7 +565,7 @@ void test_water2_dpme_energies_forces_no_exclusions() {
 }
 
 
-void testPME(bool triclinic) {
+void testPME(bool triclinic, bool nearFace = false) {
     // Create a cloud of random point charges.
 
     const int numParticles = 51;
@@ -594,6 +594,11 @@ void testPME(bool triclinic) {
         system.addParticle(1.0);
         force->addParticle(-1.0+i*2.0/(numParticles-1), 1.0, 0.0);
         positions[i] = Vec3(boxWidth*genrand_real2(sfmt), boxWidth*genrand_real2(sfmt), boxWidth*genrand_real2(sfmt));
+    }
+    if (nearFace) {
+        // The CPU plugin rounds these wrapped coordinates onto the upper faces.
+        positions[0][1] = boxWidth-1e-8;
+        positions[1][2] = boxWidth-1e-8;
     }
     force->setNonbondedMethod(NonbondedForce::PME);
     force->setCutoffDistance(cutoff);
@@ -714,6 +719,7 @@ int main(int argc, char* argv[]) {
         }
         testPME(false);
         testPME(true);
+        testPME(true, true);
         testLJPME(false);
         testLJPME(true);
         test_water2_dpme_energies_forces_no_exclusions();

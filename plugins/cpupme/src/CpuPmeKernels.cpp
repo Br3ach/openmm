@@ -85,7 +85,9 @@ static void spreadCharge(float* posq, vector<float>& grid, int gridx, int gridy,
             // Find the position relative to the nearest grid point.
 
             fvec4 pos(&posq[4*i]);
-            (pos-boxSize*floor(pos*invBoxSize)).store(posInBox);
+            // A wrapped coordinate may round up to the box face.  Keep it there until
+            // fractional wrapping below so we don't discard the tilt of the box vector.
+            blend(pos-boxSize*floor(pos*invBoxSize), pos, pos==boxSize).store(posInBox);
             fvec4 t = posInBox[0]*recipBoxVec0 + posInBox[1]*recipBoxVec1 + posInBox[2]*recipBoxVec2;
             t = (t-floor(t))*gridSize;
             ivec4 ti = t;
@@ -344,7 +346,7 @@ static void interpolateForces(float* posq, vector<float>& force, vector<float>& 
 
             fvec4 pos(&posq[4*i]);
             float posInBox[4];
-            (pos-boxSize*floor(pos*invBoxSize)).store(posInBox);
+            blend(pos-boxSize*floor(pos*invBoxSize), pos, pos==boxSize).store(posInBox);
             fvec4 t = posInBox[0]*recipBoxVec0 + posInBox[1]*recipBoxVec1 + posInBox[2]*recipBoxVec2;
             t = (t-floor(t))*gridSize;
             ivec4 ti = t;

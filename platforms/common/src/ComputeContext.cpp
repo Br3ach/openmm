@@ -51,6 +51,7 @@ ComputeContext::ComputeContext(const System& system) : system(system), time(0.0)
 }
 
 ComputeContext::~ComputeContext() {
+    delete workThread;
 }
 
 ComputeQueue ComputeContext::getCurrentQueue() {
@@ -540,17 +541,17 @@ void ComputeContext::reorderAtomsImpl() {
                 int xcell = (int) floor(center.x*invPeriodicBoxSize[0]);
                 center.x -= xcell*periodicBoxX[0];
                 if (xcell != 0 || ycell != 0 || zcell != 0) {
-                    Real dx = molPos[i].x-center.x;
-                    Real dy = molPos[i].y-center.y;
-                    Real dz = molPos[i].z-center.z;
+                    Vec3 shift = periodicBoxX*xcell + periodicBoxY*ycell + periodicBoxZ*zcell;
                     molPos[i] = center;
                     for (int j = 0; j < (int) atoms.size(); j++) {
                         int atom = atoms[j]+mol.offsets[i];
-                        Real4 p = oldPosq[atom];
-                        p.x -= dx;
-                        p.y -= dy;
-                        p.z -= dz;
-                        oldPosq[atom] = p;
+                        Real4& p = oldPosq[atom];
+                        // Shift by the same box vectors getPositions() uses to undo the wrap.
+                        Real4 c = mixedPrecision ? oldPosqCorrection[atom] : Real4(0, 0, 0, 0);
+                        Vec3 pos = Vec3(p.x+(double) c.x, p.y+(double) c.y, p.z+(double) c.z)-shift;
+                        p = Real4((Real) pos[0], (Real) pos[1], (Real) pos[2], p.w);
+                        if (mixedPrecision)
+                            oldPosqCorrection[atom] = Real4((Real) (pos[0]-p.x), (Real) (pos[1]-p.y), (Real) (pos[2]-p.z), c.w);
                         posCellOffsets[atom].x -= xcell;
                         posCellOffsets[atom].y -= ycell;
                         posCellOffsets[atom].z -= zcell;

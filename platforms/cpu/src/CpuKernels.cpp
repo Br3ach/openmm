@@ -33,6 +33,7 @@
 #include "ReferenceAngleBondIxn.h"
 #include "ReferenceBondForce.h"
 #include "ReferenceConstraints.h"
+#include "ReferenceForce.h"
 #include "ReferenceKernelFactory.h"
 #include "ReferenceKernels.h"
 #include "ReferenceLJCoulomb14.h"
@@ -256,6 +257,7 @@ void CpuCalcForcesAndEnergyKernel::beginComputation(ContextImpl& context, bool i
                 }
             }
         }
+        Vec3* boxVectors = extractBoxVectors(context);
         if (!needRecompute && moved.size() > 0) {
             // Some particles have moved further than half the padding distance.  Look for pairs
             // that are missing from the neighbor list.
@@ -265,11 +267,13 @@ void CpuCalcForcesAndEnergyKernel::beginComputation(ContextImpl& context, bool i
             double paddedCutoff2 = data.paddedCutoff*data.paddedCutoff;
             for (int i = 1; i < numMoved && !needRecompute; i++)
                 for (int j = 0; j < i; j++) {
-                    Vec3 delta = posData[moved[i]]-posData[moved[j]];
+                    Vec3 delta = data.isPeriodic ? ReferenceForce::getDeltaRPeriodic(posData[moved[i]], posData[moved[j]], boxVectors)
+                                                 : posData[moved[i]]-posData[moved[j]];
                     if (delta.dot(delta) < cutoff2) {
                         // These particles should interact.  See if they are in the neighbor list.
                         
-                        Vec3 oldDelta = lastPositions[moved[i]]-lastPositions[moved[j]];
+                        Vec3 oldDelta = data.isPeriodic ? ReferenceForce::getDeltaRPeriodic(lastPositions[moved[i]], lastPositions[moved[j]], boxVectors)
+                                                       : lastPositions[moved[i]]-lastPositions[moved[j]];
                         if (oldDelta.dot(oldDelta) > paddedCutoff2) {
                             needRecompute = true;
                             break;
@@ -278,7 +282,7 @@ void CpuCalcForcesAndEnergyKernel::beginComputation(ContextImpl& context, bool i
                 }
         }
         if (needRecompute) {
-            data.neighborList->computeNeighborList(numParticles, data.posq, data.exclusions, extractBoxVectors(context), data.isPeriodic, data.paddedCutoff, data.threads);
+            data.neighborList->computeNeighborList(numParticles, data.posq, data.exclusions, boxVectors, data.isPeriodic, data.paddedCutoff, data.threads);
             lastPositions = posData;
         }
     }
