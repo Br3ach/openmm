@@ -82,6 +82,26 @@ void testChangingBoxSize() {
     ASSERT(ok);
 }
 
+void testPressurePreservesPositions() {
+    // Changing the box unwraps the particle, which can change the mixed precision correction.
+    System system;
+    system.setDefaultPeriodicBoxVectors(Vec3(4, 0, 0), Vec3(0, 4, 0), Vec3(0, 0, 4));
+    system.addParticle(1.0);
+    NonbondedForce* nb = new NonbondedForce();
+    nb->setNonbondedMethod(NonbondedForce::CutoffPeriodic);
+    nb->addParticle(0, 1, 0);
+    system.addForce(nb);
+    MonteCarloBarostat* barostat = new MonteCarloBarostat(1.0, 300.0);
+    system.addForce(barostat);
+    VerletIntegrator integrator(0.001);
+    Context context(system, integrator, platform);
+    context.setPositions({Vec3(4.1, 0, 0)});
+    Vec3 before = context.getState(State::Positions).getPositions()[0];
+    barostat->computeCurrentPressure(context);
+    Vec3 after = context.getState(State::Positions).getPositions()[0];
+    ASSERT(before == after);
+}
+
 void testIdealGas() {
     const int numParticles = 64;
     const int frequency = 10;
@@ -341,7 +361,7 @@ void testLargeMoleculeScaling() {
         Vec3 pos(initialWidth*genrand_real2(sfmt), initialWidth*genrand_real2(sfmt), initialWidth*genrand_real2(sfmt));
         for (int j = 0; j < sizes[i]; j++) {
             int atom = system.addParticle(1.0);
-            nonbonded->addParticle(0.0, 0.1, 1.0);
+            nonbonded->addParticle(0.0, 0.005, 1.0);
             if (j > 0) {
                 bonds->addBond(atom-1, atom, 0.1, 1000.0);
                 pos += Vec3(genrand_real2(sfmt)-0.5, genrand_real2(sfmt)-0.5, genrand_real2(sfmt)-0.5)*0.1;
@@ -613,6 +633,7 @@ int main(int argc, char* argv[]) {
     try {
         initializeTests(argc, argv);
         testChangingBoxSize();
+        testPressurePreservesPositions();
         testIdealGas();
         testContinuity();
         testMoleculeScaling(true);
