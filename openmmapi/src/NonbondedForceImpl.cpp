@@ -56,6 +56,29 @@ NonbondedForceImpl::NonbondedForceImpl(const NonbondedForce& owner) : owner(owne
 NonbondedForceImpl::~NonbondedForceImpl() {
 }
 
+// Keep the earliest repeated pair in input order so the validation loop
+// preserves error precedence and particle order in messages.
+static int firstDuplicateException(const NonbondedForce& force) {
+    const int count = force.getNumExceptions();
+    if (count < 2)
+        return count;
+    vector<pair<pair<int, int>, int> > pairs;
+    pairs.reserve(count);
+    for (int i = 0; i < count; i++) {
+        int a, b;
+        double chargeProd, sigma, epsilon;
+        force.getExceptionParameters(i, a, b, chargeProd, sigma, epsilon);
+        pairs.emplace_back(make_pair(min(a, b), max(a, b)), i);
+    }
+    if (!is_sorted(pairs.begin(), pairs.end()))
+        sort(pairs.begin(), pairs.end());
+    int first = count;
+    for (int i = 1; i < count; i++)
+        if (pairs[i-1].first == pairs[i].first)
+            first = min(first, pairs[i].second);
+    return first;
+}
+
 void NonbondedForceImpl::initialize(ContextImpl& context) {
     kernel = context.getPlatform().createKernel(CalcNonbondedForceKernel::Name(), context);
 
@@ -76,13 +99,11 @@ void NonbondedForceImpl::initialize(ContextImpl& context) {
         if (epsilon < 0)
             throw OpenMMException("NonbondedForce: epsilon for a particle cannot be negative");
     }
-    vector<set<int> > exceptions(owner.getNumParticles());
+    const int duplicate = firstDuplicateException(owner);
     for (int i = 0; i < owner.getNumExceptions(); i++) {
         int particle[2];
         double chargeProd, sigma, epsilon;
         owner.getExceptionParameters(i, particle[0], particle[1], chargeProd, sigma, epsilon);
-        int minp = min(particle[0], particle[1]);
-        int maxp = max(particle[0], particle[1]);
         for (int j = 0; j < 2; j++) {
             if (particle[j] < 0 || particle[j] >= owner.getNumParticles()) {
                 stringstream msg;
@@ -91,7 +112,7 @@ void NonbondedForceImpl::initialize(ContextImpl& context) {
                 throw OpenMMException(msg.str());
             }
         }
-        if (exceptions[minp].count(maxp) > 0) {
+        if (i == duplicate) {
             stringstream msg;
             msg << "NonbondedForce: Multiple exceptions are specified for particles ";
             msg << particle[0];
@@ -99,7 +120,6 @@ void NonbondedForceImpl::initialize(ContextImpl& context) {
             msg << particle[1];
             throw OpenMMException(msg.str());
         }
-        exceptions[minp].insert(maxp);
         if (sigma < 0)
             throw OpenMMException("NonbondedForce: sigma for an exception cannot be negative");
         if (epsilon < 0)
