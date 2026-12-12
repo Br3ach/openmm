@@ -67,9 +67,9 @@ public:
     void threadComputeForce(ThreadPool& threads, int threadIndex, CpuNeighborList* neighborList);
     
     /**
-     * Get the exclusions being used by the force.
+     * Build the per-particle exclusions from the exceptions.
      */
-    const std::vector<std::set<int> >& getExclusions() const;
+    std::vector<std::set<int> > buildExclusions() const;
 
 private:
     struct ParticleInfo;

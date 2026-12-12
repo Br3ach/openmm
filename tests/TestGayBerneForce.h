@@ -246,7 +246,7 @@ void testForcesMatchEnergy() {
     ASSERT_EQUAL_TOL(norm, (energy2-energy3)/stepSize, 1e-3);
 }
 
-void testExceptions() {
+void testExceptions(GayBerneForce::NonbondedMethod method) {
     // Create two Lennard-Jones particles for which the energy scale factors vary,
     // then override their interaction with an exception.
 
@@ -264,6 +264,8 @@ void testExceptions() {
     gb->addParticle(1, 0, -1, -1, 1, 1, 1, 1, 1, 1);
     gb->addParticle(1, 0, -1, -1, 1, 1, 1, 1, 1, 1);
     gb->addException(0, 3, sigma, 3.5*epsilon);
+    gb->setNonbondedMethod(method);
+    gb->setCutoffDistance(1.5);
     vector<Vec3> positions(6);
     positions[0] = Vec3(0, 0, 0);
     positions[1] = Vec3(1, 0, 0);
@@ -301,7 +303,7 @@ int main(int argc, char* argv[]) {
         testEnergyScales();
         testEnergyConservation();
         testForcesMatchEnergy();
-        testExceptions();
+        testExceptions(GayBerneForce::NoCutoff);
         runPlatformTests();
     }
     catch(const exception& e) {

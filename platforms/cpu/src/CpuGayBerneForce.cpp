@@ -62,7 +62,6 @@ CpuGayBerneForce::CpuGayBerneForce(const GayBerneForce& force) {
     }
     int numExceptions = force.getNumExceptions();
     exceptions.resize(numExceptions);
-    particleExclusions.resize(numParticles);
     for (int i = 0; i < numExceptions; i++) {
         ExceptionInfo& e = exceptions[i];
         double sigma, epsilon;
@@ -70,8 +69,6 @@ CpuGayBerneForce::CpuGayBerneForce(const GayBerneForce& force) {
         e.sigma = sigma;
         e.epsilon = epsilon;
         exclusions.insert(make_pair(min(e.particle1, e.particle2), max(e.particle1, e.particle2)));
-        particleExclusions[e.particle1].insert(e.particle2);
-        particleExclusions[e.particle2].insert(e.particle1);
     }
     nonbondedMethod = force.getNonbondedMethod();
     if (nonbondedMethod == GayBerneForce::NoCutoff) {
@@ -83,6 +80,10 @@ CpuGayBerneForce::CpuGayBerneForce(const GayBerneForce& force) {
         switchingDistance = force.getSwitchingDistance();
         useSwitchingFunction = force.getUseSwitchingFunction();
     }
+
+    // Only the direct pair loop needs its own exclusions.
+    if (cutoffDistance == 0.0)
+        particleExclusions = buildExclusions();
 
     // Allocate workspace for calculations.
 
@@ -99,8 +100,13 @@ CpuGayBerneForce::CpuGayBerneForce(const GayBerneForce& force) {
     }
 }
 
-const vector<set<int> >& CpuGayBerneForce::getExclusions() const {
-    return particleExclusions;
+vector<set<int> > CpuGayBerneForce::buildExclusions() const {
+    vector<set<int> > result(particles.size());
+    for (const auto& e : exceptions) {
+        result[e.particle1].insert(e.particle2);
+        result[e.particle2].insert(e.particle1);
+    }
+    return result;
 }
 
 double CpuGayBerneForce::calculateForce(const vector<Vec3>& positions, std::vector<Vec3>& forces, std::vector<AlignedArray<float> >& threadForce, Vec3* boxVectors, CpuPlatform::PlatformData& data) {

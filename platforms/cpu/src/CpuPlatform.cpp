@@ -180,9 +180,10 @@ void CpuPlatform::PlatformData::requestNeighborList(double cutoffDistance, doubl
     if (cutoffDistance+padding > paddedCutoff)
         paddedCutoff = cutoffDistance+padding;
     if (useExclusions) {
+        // CpuConstantPotentialForce keeps a pointer into this vector.
         if (anyExclusions && exclusions != exclusionList)
             throw OpenMMException("All Forces must have identical exclusions");
-        else {
+        if (!anyExclusions) {
             exclusions = exclusionList;
             anyExclusions = true;
         }

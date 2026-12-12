@@ -31,4 +31,5 @@
 #include "TestGayBerneForce.h"
 
 void runPlatformTests() {
+    testExceptions(GayBerneForce::CutoffNonPeriodic);
 }

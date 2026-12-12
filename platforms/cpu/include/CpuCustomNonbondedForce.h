@@ -51,7 +51,7 @@ public:
        CpuCustomNonbondedForce(ThreadPool& threads, const CpuNeighborList& neighbors);
 
        void initialize(const Lepton::ParsedExpression& energyExpression, const Lepton::ParsedExpression& forceExpression,
-                       const std::vector<std::string>& parameterNames, const std::vector<std::set<int> >& exclusions,
+                       const std::vector<std::string>& parameterNames,
                        const std::vector<Lepton::ParsedExpression> energyParamDerivExpressions,
                        const std::vector<std::string>& computedValueNames, const std::vector<Lepton::ParsedExpression> computedValueExpressions);
 
@@ -77,12 +77,12 @@ public:
 
          Restrict the force to a list of interaction groups.
 
-         @param distance            the cutoff distance
-         @param neighbors           the neighbor list to use
+         @param groups              the pairs of particle sets to interact
+         @param exclusions          the particles excluded from interacting with each particle
 
          --------------------------------------------------------------------------------------- */
 
-      void setInteractionGroups(const std::vector<std::pair<std::set<int>, std::set<int> > >& groups);
+      void setInteractionGroups(const std::vector<std::pair<std::set<int>, std::set<int> > >& groups, const std::vector<std::set<int> >& exclusions);
 
       /**---------------------------------------------------------------------------------------
       
@@ -138,7 +138,6 @@ protected:
     AlignedArray<fvec4> periodicBoxVec4;
     double cutoffDistance, switchingDistance;
     ThreadPool& threads;
-    std::vector<std::set<int> > exclusions;
     std::vector<ThreadData*> threadData;
     std::vector<std::string> paramNames, computedValueNames;
     std::vector<std::pair<int, int> > groupInteractions;

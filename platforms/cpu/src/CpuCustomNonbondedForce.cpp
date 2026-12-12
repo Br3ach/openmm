@@ -99,11 +99,10 @@ CpuCustomNonbondedForce::CpuCustomNonbondedForce(ThreadPool& threads, const CpuN
 }
 
 void CpuCustomNonbondedForce::initialize(const ParsedExpression& energyExpression,
-            const ParsedExpression& forceExpression, const vector<string>& parameterNames, const vector<set<int> >& exclusions,
+            const ParsedExpression& forceExpression, const vector<string>& parameterNames,
             const vector<ParsedExpression> energyParamDerivExpressions, const vector<string>& computedValueNames,
             const vector<ParsedExpression> computedValueExpressions) {
     this->paramNames = parameterNames;
-    this->exclusions = exclusions;
     this->computedValueNames = computedValueNames;
     CompiledExpression compiledEnergyExpression = energyExpression.createCompiledExpression();
     CompiledExpression compiledForceExpression = forceExpression.createCompiledExpression();
@@ -129,7 +128,7 @@ void CpuCustomNonbondedForce::setUseCutoff(double distance) {
     cutoffDistance = distance;
   }
 
-void CpuCustomNonbondedForce::setInteractionGroups(const vector<pair<set<int>, set<int> > >& groups) {
+void CpuCustomNonbondedForce::setInteractionGroups(const vector<pair<set<int>, set<int> > >& groups, const vector<set<int> >& exclusions) {
     useInteractionGroups = true;
     for (auto& group : groups) {
         const set<int>& set1 = group.first;
