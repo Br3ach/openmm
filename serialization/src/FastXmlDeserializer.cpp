@@ -5,6 +5,7 @@
  * -------------------------------------------------------------------------- */
 
 #include "FastStateXml.h"
+#include "../../libraries/fast_float/fast_float.h"
 #include "openmm/OpenMMException.h"
 #include "openmm/CMMotionRemover.h"
 #include "openmm/Force.h"
@@ -24,6 +25,7 @@
 #include "openmm/serialization/NonbondedForceProxy.h"
 #include "openmm/serialization/PeriodicTorsionForceProxy.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <istream>
@@ -382,6 +384,13 @@ static bool fastXmlSpanEquals(const FastXmlSpan& span, const char* value) {
 }
 
 static double fastXmlDoubleSpan(const FastXmlSpan& span, const char* attributeName) {
+    double number;
+    const auto parsed = fast_float::from_chars(span.data, span.data+span.size, number);
+    if (parsed.ec == std::errc() && parsed.ptr == span.data+span.size && std::isfinite(number))
+        return number;
+
+    // Keep legacy syntax, range handling and NaN payloads local to this
+    // attribute.  Falling back on the whole document can consume trailing data.
     char* end = NULL;
     double value = strtod2(span.data, &end);
     if (end != span.data+span.size)

@@ -23,6 +23,7 @@
 #include "openmm/serialization/XmlSerializer.h"
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <cstdio>
 #include <iostream>
 #include <fstream>
@@ -945,6 +946,21 @@ static void testMalformedInputAndStreamPosition() {
     char trailing[6] = {0, 0, 0, 0, 0, 0};
     stream.read(trailing, 5);
     ASSERT_EQUAL(string("TRAIL"), string(trailing, 5));
+
+    // Compare the exact representation, including signed zero and NaN payloads.
+    // The generic reader consumes the entire stream, so check the suffix too.
+    for (const char* token : {"-0", "1.00000000000000011102230246251565404236316680908203125",
+                              "5e-324", "-1e-400", "1e309", "+1", " 1", "0x1.8p+2", "nan(123)"}) {
+        string xml = stateXml;
+        xml.replace(xml.find("2.5"), 3, token);
+        const double expected = deserializeObject<State>(xml, false)->getTime();
+        setFastXml(true);
+        stringstream input(xml+"TRAIL");
+        unique_ptr<State> copy(XmlSerializer::deserialize<State>(input));
+        const double actual = copy->getTime();
+        ASSERT(memcmp(&expected, &actual, sizeof(double)) == 0);
+        ASSERT_EQUAL(int('T'), input.peek());
+    }
 
     string malformed = stateXml;
     const string needle = "<A x=\"1\" y=\"0\" z=\"0\"/>";
