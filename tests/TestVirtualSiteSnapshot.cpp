@@ -31,9 +31,10 @@
 #include <stdexcept>
 using namespace OpenMM;
 using namespace std;
-class LegacySnapshot {
+// Independent, uncompressed representation including the #5653 correction.
+class ReferenceSnapshot {
 public:
-    LegacySnapshot(const System& system) {
+    ReferenceSnapshot(const System& system) {
         for (int i = 0; i < system.getNumParticles(); i++) {
             if (system.isVirtualSite(i)) {
                 const VirtualSite& vsite = system.getVirtualSite(i);
@@ -67,6 +68,19 @@ public:
                     weights.push_back(site.getWeight13());
                     weights.push_back(site.getWeightCross());
                 }
+                else if (const auto* local = dynamic_cast<const LocalCoordinatesSite*>(&vsite)) {
+                    vector<double> origin, x, y;
+                    local->getOriginWeights(origin);
+                    local->getXWeights(x);
+                    local->getYWeights(y);
+                    for (int j = 0; j < local->getNumParticles(); j++) {
+                        weights.push_back(origin[j]);
+                        weights.push_back(x[j]);
+                        weights.push_back(y[j]);
+                    }
+                    for (int j = 0; j < 3; j++)
+                        weights.push_back(local->getLocalPosition()[j]);
+                }
                 siteWeights.push_back(weights);
             }
         }
@@ -96,7 +110,7 @@ private:
 
 class UnknownSite : public VirtualSite { public: UnknownSite(const vector<int>& p){setParticles(p);} };
 class DerivedAverage : public ThreeParticleAverageSite {public: DerivedAverage():ThreeParticleAverageSite(0,1,2,.5,.25,.25){} };
-static void compare(LegacySnapshot& legacy, detail::VirtualSiteSnapshot& compact) {
+static void compare(ReferenceSnapshot& legacy, detail::VirtualSiteSnapshot& compact) {
     if(legacy.getNumParticleGroups()!=compact.getNumParticleGroups())throw runtime_error("Group count differs");
     vector<int> a={99,98},b=a;
     for(int i=0;i<legacy.getNumParticleGroups();i++){
@@ -106,8 +120,8 @@ static void compare(LegacySnapshot& legacy, detail::VirtualSiteSnapshot& compact
     }
 }
 int main(){try{
-    System empty;LegacySnapshot e(empty);detail::VirtualSiteSnapshot c(empty);compare(e,c);
-    unique_ptr<LegacySnapshot> before;unique_ptr<detail::VirtualSiteSnapshot> after;
+    System empty;ReferenceSnapshot e(empty);detail::VirtualSiteSnapshot c(empty);compare(e,c);
+    unique_ptr<ReferenceSnapshot> before;unique_ptr<detail::VirtualSiteSnapshot> after;
     {
         System system;for(int i=0;i<50;i++)system.addParticle(1);
         for(int i=4;i<10;i++)system.setVirtualSite(i,new TwoParticleAverageSite(0,1,i==5?-0.0:0.0,1));
@@ -122,9 +136,15 @@ int main(){try{
         system.setVirtualSite(26,new ThreeParticleAverageSite(0,1,2,numeric_limits<double>::infinity(),-.0,1));
         system.setVirtualSite(27,new ThreeParticleAverageSite(0,1,2,numeric_limits<double>::infinity(),.0,1));
         vector<int> many;for(int i=0;i<1000;i++)many.push_back(i%4);system.setVirtualSite(28,new UnknownSite(many));
-        before.reset(new LegacySnapshot(system));after.reset(new detail::VirtualSiteSnapshot(system));compare(*before,*after);
+        const Vec3 origin(1,0,0), x(-1,1,0), y(-1,0,1), pos(.1,.2,.3);
+        system.setVirtualSite(29,new LocalCoordinatesSite(0,1,2,origin,x,y,pos));
+        system.setVirtualSite(30,new LocalCoordinatesSite(0,1,2,origin,x,y,pos));
+        system.setVirtualSite(31,new LocalCoordinatesSite(0,1,2,Vec3(0,1,0),x,y,pos));
+        system.setVirtualSite(32,new LocalCoordinatesSite(0,1,2,origin,-x,y,pos));
+        system.setVirtualSite(33,new LocalCoordinatesSite(0,1,2,origin,x,-y,pos));
+        before.reset(new ReferenceSnapshot(system));after.reset(new detail::VirtualSiteSnapshot(system));compare(*before,*after);
         system.setVirtualSite(10,new TwoParticleAverageSite(3,2,.2,.8));compare(*before,*after);
     }
     compare(*before,*after);
-    cout<<"Virtual-site snapshots match legacy identity/order, RTTI, arbitrary parents, ignored local weights, nonfinite weights and immutable ownership"<<endl;return 0;
+    cout<<"Virtual-site snapshots match reference identity/order, RTTI, arbitrary parents, local parameters, nonfinite weights and immutable ownership"<<endl;return 0;
 }catch(const exception& e){cerr<<e.what()<<endl;return 1;}}

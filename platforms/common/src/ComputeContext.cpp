@@ -259,8 +259,10 @@ void ComputeContext::findMoleculeGroups() {
                     identical = false;
                 vector<int> p1, p2;
                 for (int k = 0; k < (int) mol.groups[i].size() && identical; k++) {
-                    if (!forces[i]->areGroupsIdentical(mol.groups[i][k], mol2.groups[i][k]))
+                    if (!forces[i]->areGroupsIdentical(mol.groups[i][k], mol2.groups[i][k])) {
                         identical = false;
+                        break;
+                    }
                     forces[i]->getParticlesInGroup(mol.groups[i][k], p1);
                     forces[i]->getParticlesInGroup(mol2.groups[i][k], p2);
                     for (int m = 0; m < p1.size(); m++)

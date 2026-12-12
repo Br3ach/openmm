@@ -29,6 +29,7 @@
 
 #include "openmm/System.h"
 #include "openmm/VirtualSite.h"
+#include <algorithm>
 #include <array>
 #include <typeinfo>
 #include <vector>
@@ -38,16 +39,26 @@ namespace OpenMM { namespace detail {
 class VirtualSiteSnapshot {
 public:
     explicit VirtualSiteSnapshot(const System& system) {
-        size_t count = 0, particleCount = 0;
+        size_t count = 0, particleCount = 0, localParents = 0;
         for (int i = 0; i < system.getNumParticles(); i++)
             if (system.isVirtualSite(i)) {
                 count++;
-                particleCount += size_t(1)+size_t(system.getVirtualSite(i).getNumParticles());
+                const VirtualSite& site = system.getVirtualSite(i);
+                particleCount += size_t(1)+size_t(site.getNumParticles());
+                if (dynamic_cast<const LocalCoordinatesSite*>(&site))
+                    localParents += site.getNumParticles();
             }
         types.reserve(count);
         offsets.reserve(count+1);
         weights.reserve(count);
         particles.reserve(particleCount);
+        // Keep the fixed-size snapshot for systems without local coordinate sites.
+        if (localParents != 0) {
+            localOffsets.reserve(count+1);
+            localOffsets.push_back(0);
+            localWeights.reserve(3*localParents);
+        }
+        std::vector<double> axis;
         for (int i = 0; i < system.getNumParticles(); i++) {
             if (!system.isVirtualSite(i))
                 continue;
@@ -71,6 +82,18 @@ public:
                 value[1] = plane->getWeight13();
                 value[2] = plane->getWeightCross();
             }
+            else if (const auto* local = dynamic_cast<const LocalCoordinatesSite*>(&site)) {
+                for (int j = 0; j < 3; j++)
+                    value[j] = local->getLocalPosition()[j];
+                local->getOriginWeights(axis);
+                localWeights.insert(localWeights.end(), axis.begin(), axis.end());
+                local->getXWeights(axis);
+                localWeights.insert(localWeights.end(), axis.begin(), axis.end());
+                local->getYWeights(axis);
+                localWeights.insert(localWeights.end(), axis.begin(), axis.end());
+            }
+            if (!localOffsets.empty())
+                localOffsets.push_back(localWeights.size());
             weights.push_back(value);
         }
         offsets.push_back(particles.size());
@@ -84,17 +107,23 @@ public:
     bool areGroupsIdentical(int group1, int group2) const {
         if (types[group1] != types[group2])
             return false;
-        // Equal RTTI means the same legacy cast branch and weight count.
         for (int i = 0; i < 3; i++)
             if (weights[group1][i] != weights[group2][i])
                 return false;
-        return true;
+        if (localOffsets.empty())
+            return true;
+        size_t start1 = localOffsets[group1], start2 = localOffsets[group2];
+        size_t length = localOffsets[group1+1]-start1;
+        return length == localOffsets[group2+1]-start2 &&
+               std::equal(localWeights.begin()+start1, localWeights.begin()+start1+length, localWeights.begin()+start2);
     }
 private:
     std::vector<const std::type_info*> types;
     std::vector<size_t> offsets;
     std::vector<int> particles;
     std::vector<std::array<double, 3> > weights;
+    std::vector<size_t> localOffsets;
+    std::vector<double> localWeights;
 };
 } }
 #endif
