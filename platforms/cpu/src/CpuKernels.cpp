@@ -914,7 +914,7 @@ void CpuCalcCustomNonbondedForceKernel::initialize(const System& system, const C
     // Record the exclusions.
 
     numParticles = force.getNumParticles();
-    exclusions.resize(numParticles);
+    vector<set<int> > exclusions(numParticles);
     for (int i = 0; i < force.getNumExclusions(); i++) {
         int particle1, particle2;
         force.getExclusionParticles(i, particle1, particle2);
@@ -1024,10 +1024,10 @@ void CpuCalcCustomNonbondedForceKernel::createInteraction(const CustomNonbondedF
     // Create the object that computes the interaction.
 
     nonbonded = createCpuCustomNonbondedForce(data.threads, *data.neighborList);
-    nonbonded->initialize(energyExpression, forceExpression, parameterNames, exclusions, energyParamDerivExpressions,
+    nonbonded->initialize(energyExpression, forceExpression, parameterNames, energyParamDerivExpressions,
             computedValueNames, computedValueExpressions);
     if (interactionGroups.size() > 0)
-        nonbonded->setInteractionGroups(interactionGroups);
+        nonbonded->setInteractionGroups(interactionGroups, data.exclusions);
 }
 
 double CpuCalcCustomNonbondedForceKernel::execute(ContextImpl& context, bool includeForces, bool includeEnergy) {
@@ -1471,7 +1471,7 @@ void CpuCalcGayBerneForceKernel::initialize(const System& system, const GayBerne
     data.isPeriodic |= (force.getNonbondedMethod() == GayBerneForce::CutoffPeriodic);
     if (force.getNonbondedMethod() != GayBerneForce::NoCutoff) {
         double cutoff = force.getCutoffDistance();
-        data.requestNeighborList(cutoff, 0.1*cutoff, true, ixn->getExclusions());
+        data.requestNeighborList(cutoff, 0.1*cutoff, true, ixn->buildExclusions());
     }
 }
 

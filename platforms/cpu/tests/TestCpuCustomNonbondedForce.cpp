@@ -32,5 +32,32 @@
 #include "CpuTests.h"
 #include "TestCustomNonbondedForce.h"
 
+void testSharedExclusions() {
+    // Both forces exclude (0, 1).  Only (0, 2) contributes to the interaction group.
+    System system;
+    for (int i = 0; i < 3; i++)
+        system.addParticle(1.0);
+    CustomNonbondedForce* custom = new CustomNonbondedForce("f(0)*r");
+    Discrete1DFunction* table = new Discrete1DFunction({2});
+    custom->addTabulatedFunction("f", table);
+    for (CustomNonbondedForce* force : {new CustomNonbondedForce("0"), custom}) {
+        system.addForce(force);
+        force->setNonbondedMethod(CustomNonbondedForce::CutoffNonPeriodic);
+        for (int i = 0; i < 3; i++)
+            force->addParticle({});
+        force->addExclusion(0, 1);
+    }
+    custom->addInteractionGroup({0}, {1, 2});
+    VerletIntegrator integrator(0.001);
+    Context context(system, integrator, platform);
+    context.setPositions({Vec3(), Vec3(0.25, 0, 0), Vec3(0.5, 0, 0)});
+    ASSERT_EQUAL_TOL(1.0, context.getState(State::Energy).getPotentialEnergy(), 1e-5);
+    // Updating the table rebuilds the interaction groups.
+    table->setFunctionParameters({4});
+    custom->updateParametersInContext(context);
+    ASSERT_EQUAL_TOL(2.0, context.getState(State::Energy).getPotentialEnergy(), 1e-5);
+}
+
 void runPlatformTests() {
+    testSharedExclusions();
 }
