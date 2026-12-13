@@ -993,7 +993,7 @@ double CommonCalcNonbondedForceKernel::execute(ContextImpl& context, bool includ
                 }
                 pmeGridIndexKernel->execute(cc.getNumAtoms());
                 sort->sort(pmeAtomGridIndex);
-                stepsToSort = (cc.getNumAtoms() > 15000) ? 1 : 3;
+                stepsToSort = (cc.getNumAtoms() > 15000) ? 7 : 3;
             }
             else
                 stepsToSort--;
