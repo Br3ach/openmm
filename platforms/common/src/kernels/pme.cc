@@ -87,13 +87,13 @@ KERNEL void gridSpreadCharge(GLOBAL const real4* RESTRICT posq,
         int zindex = gridIndex.z+iz;
         zindex -= (zindex >= GRID_SIZE_Z ? GRID_SIZE_Z : 0);
         // Combine pairs of updates to the same grid point to reduce atomic contention.
-        // On Volta and newer CUDA GPUs, enable this for deterministic
-        // electrostatic PME in single and mixed precision.
+        // On Volta and newer CUDA GPUs, enable this for electrostatic PME
+        // in single and mixed precision.
         // Charge spreading was slower for dispersion PME and double precision on the RTX 5090.
         // GPUs with higher FP64 throughput may benefit, but this needs testing.
         // TODO: Investigate equivalent implementations for HIP and OpenCL.
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 700 && !defined(USE_DOUBLE_PRECISION) && \
-        defined(USE_FIXED_POINT_CHARGE_SPREADING) && !defined(CHARGE_FROM_SIGEPS)
+        !defined(CHARGE_FROM_SIGEPS)
 #define AGGREGATE_PME_PAIRS
         // Equal base cells stay equal at every (ix, iy), including periodic wrap.
         unsigned peers = __match_any_sync(__activemask(), (gridIndex.x*GRID_SIZE_Y+gridIndex.y)*GRID_SIZE_Z+zindex);
@@ -120,8 +120,13 @@ KERNEL void gridSpreadCharge(GLOBAL const real4* RESTRICT posq,
                 bool includeTerm = fabs(add) > 2.3e-10f; // Approximately one fixed-point unit (2^-32).
 #ifdef AGGREGATE_PME_PAIRS
                 // Both lanes must participate in the shuffle even if one term is skipped.
+#ifdef USE_FIXED_POINT_CHARGE_SPREADING
                 // Convert each term to fixed point before adding to preserve bitwise reproducibility.
                 mm_ulong value = includeTerm ? (mm_ulong) realToFixedPoint(add) : 0;
+#else
+                // Pairing changes the order of floating-point additions and can change rounding.
+                real value = includeTerm ? add : 0;
+#endif
                 if (paired)
                     value += __shfl_sync(peers, value, partner);
                 if (writer && value != 0)
